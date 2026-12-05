@@ -33,7 +33,7 @@ dependencies {
     implementation("org.springframework.ai:spring-ai-starter-model-anthropic")
     implementation("org.springframework.ai:spring-ai-starter-mcp-server-webmvc")
 
-    implementation("net.dv8tion:JDA:6.5.0") {
+    implementation("net.dv8tion:JDA:6.7.0") {
         exclude(module = "opus-java")
     }
 
