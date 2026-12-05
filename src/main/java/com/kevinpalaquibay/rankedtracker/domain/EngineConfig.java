@@ -15,7 +15,8 @@ import java.util.List;
  * @param lobbyGap          without realtime data, time assumed between games (queue + drop ship)
  * @param bigSwingRp        an RP change at least this big is worth a comment on its own
  * @param finalZoneRp       a game that gains at least this much counts as "made the final zone"
- * @param maxPlausibleDelta larger jumps are season resets or API glitches, not games
+ * @param maxPlausibleDelta larger jumps are season resets or API glitches, not games. Was 400 until a
+ *                          real promotion game (+418, Gold 1 to Platinum 4) was dropped on Dec 3.
  */
 public record EngineConfig(
         Duration idleClose,
@@ -45,6 +46,6 @@ public record EngineConfig(
                 Duration.ofSeconds(90),
                 75,
                 75,
-                400);
+                1000);
     }
 }

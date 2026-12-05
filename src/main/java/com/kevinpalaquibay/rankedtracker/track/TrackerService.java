@@ -31,14 +31,17 @@ import org.springframework.stereotype.Service;
  *
  * <p>Each tick: for every tracked player, fetch, store the raw reading (idempotently), feed the
  * engine, write the resulting events, and fan them out to metrics, the live feed and commentary.
- * Readings are stamped with the tick time (rounded down to the poll interval), which makes
- * {@code (player, tick)} a natural idempotency key: a retried or doubled poll can't duplicate.
+ * Polls run at a fixed rate aligned to the clock and each reading is stamped with its slot
+ * ({@link PollSchedule}), which makes {@code (player, slot)} a natural idempotency key: a retried
+ * or doubled poll can't duplicate, and no slot is skipped.
  */
 @Service
 @ConditionalOnExpression(Roles.POLLER)
 public class TrackerService implements SmartLifecycle {
 
     private static final Logger log = LoggerFactory.getLogger(TrackerService.class);
+    /** Polls start this long after each slot boundary, so a poll never straddles two slots. */
+    private static final java.time.Duration SLOT_OFFSET = java.time.Duration.ofSeconds(2);
 
     private final RtProperties props;
     private final ObjectProvider<ApexClient> client;
@@ -88,8 +91,9 @@ public class TrackerService implements SmartLifecycle {
             t.setDaemon(true);
             return t;
         });
-        scheduler.scheduleWithFixedDelay(this::pollOnceSafely, props.poll().initialDelay().toMillis(), periodMs,
-                TimeUnit.MILLISECONDS);
+        long firstMs = PollSchedule.initialDelay(Instant.now(), props.poll().interval(), SLOT_OFFSET,
+                props.poll().initialDelay()).toMillis();
+        scheduler.scheduleAtFixedRate(this::pollOnceSafely, firstMs, periodMs, TimeUnit.MILLISECONDS);
         log.info("polling {} every {}", props.playerRefs().stream().map(PlayerRef::name).toList(), props.poll().interval());
     }
 
@@ -116,8 +120,7 @@ public class TrackerService implements SmartLifecycle {
 
     void pollOnce() throws InterruptedException {
         ApexClient apex = client.getObject();
-        long intervalMs = props.poll().interval().toMillis();
-        Instant tick = Instant.ofEpochMilli(System.currentTimeMillis() / intervalMs * intervalMs);
+        Instant tick = PollSchedule.slot(Instant.now(), props.poll().interval());
         for (PlayerRef p : props.playerRefs()) {
             String body = null;
             try {

@@ -5,26 +5,41 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Claude through Spring AI's {@link ChatClient}. Spring AI only creates the client when a chat
- * model is configured (RT_CHAT_PROVIDER=anthropic plus ANTHROPIC_API_KEY in .env); without one,
- * {@link #available()} is false and every line comes from the template fallback.
+ * Claude through Spring AI's {@link ChatClient}. Only used when a chat provider is configured
+ * (RT_CHAT_PROVIDER=anthropic plus ANTHROPIC_API_KEY in .env).
+ *
+ * <p>Asking whether the model is available never throws. With {@code spring.ai.model.chat=none}
+ * Spring AI creates no chat model but still registers its {@code chatClientBuilder}, so
+ * {@code getIfAvailable()} would try to build it and fail. That killed the commentary job before
+ * the template fallback could run (found on the first real run, Dec 3).
  */
 @Component
 public class ClaudeVoiceModel implements VoiceModel {
 
     private final ObjectProvider<ChatClient.Builder> builder;
+    private final String provider;
     private volatile ChatClient client;
 
-    public ClaudeVoiceModel(ObjectProvider<ChatClient.Builder> builder) {
+    public ClaudeVoiceModel(ObjectProvider<ChatClient.Builder> builder,
+                            @Value("${spring.ai.model.chat:none}") String provider) {
         this.builder = builder;
+        this.provider = provider == null ? "none" : provider.trim();
     }
 
     @Override
     public boolean available() {
-        return builder.getIfAvailable() != null;
+        if (provider.isEmpty() || "none".equalsIgnoreCase(provider)) {
+            return false;
+        }
+        try {
+            return builder.getIfAvailable() != null;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     @Override

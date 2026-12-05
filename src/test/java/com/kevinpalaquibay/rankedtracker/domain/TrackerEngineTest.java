@@ -212,6 +212,19 @@ class TrackerEngineTest {
     }
 
     @Test
+    void aPromotionGameWorthMoreThan400IsStillAGame() {
+        Snapshot before = new Snapshot(P, at(0, 0), 8370, "Gold", 1, null, null, null, null);
+        Snapshot jump = new Snapshot(P, at(1, 0), 8788, "Platinum", 4, null, null, null, null);
+        Snapshot held = new Snapshot(P, at(1, 30), 8788, "Platinum", 4, null, null, null, null);
+        List<TrackerEvent> events = feed(engine(), List.of(before, jump, held));
+        List<GameResolved> games = ofType(events, GameResolved.class);
+        assertEquals(1, games.size(), "the real Dec 3 promotion game: 8370 to 8788");
+        assertEquals(418, games.get(0).delta());
+        assertTrue(ofType(events, RpAdjusted.class).isEmpty());
+        assertEquals(1, ofType(events, RankChanged.class).size());
+    }
+
+    @Test
     void rankChangeIsReported() {
         Snapshot before = new Snapshot(P, at(0, 0), 8990, "Gold", 1, true, false, "inLobby", null);
         Snapshot after = new Snapshot(P, at(0, 30), 9010, "Platinum", 4, true, false, "inLobby", null);
