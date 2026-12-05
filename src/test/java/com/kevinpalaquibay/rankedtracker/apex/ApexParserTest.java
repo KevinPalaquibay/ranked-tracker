@@ -49,6 +49,17 @@ class ApexParserTest {
     }
 
     @Test
+    void inMatchWhileOfflineIsUnknownNotInMatch() throws Exception {
+        String ps4 = """
+                {"global":{"name":"x","rank":{"rankScore":8364,"rankName":"Gold","rankDiv":1}},
+                 "realtime":{"isOnline":0,"isInGame":1,"currentState":"inMatch","currentStateSinceTimestamp":1796351500}}""";
+        Snapshot s = parser.parse("x", at, ps4);
+        assertFalse(s.hasRealtime(), "every PS4 reading on Dec 3 said inMatch + offline, even in the lobby");
+        assertNull(s.inMatch());
+        assertEquals(8364, s.rp());
+    }
+
+    @Test
     void missingRealtimeMeansUnknownNotFalse() throws Exception {
         Snapshot s = parser.parse("x", at, "{\"global\":{\"rank\":{\"rankScore\":100}}}");
         assertFalse(s.hasRealtime());

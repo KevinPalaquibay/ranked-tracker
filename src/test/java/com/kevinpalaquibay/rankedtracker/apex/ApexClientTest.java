@@ -2,6 +2,7 @@ package com.kevinpalaquibay.rankedtracker.apex;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,13 +21,14 @@ import org.junit.jupiter.api.Test;
 
 class ApexClientTest {
 
-    private record Seen(String query, String auth) {}
+    private record Seen(String query, String auth, String accept, String userAgent) {}
 
     private HttpServer server(List<Integer> statuses, List<Seen> seen, String retryAfter) throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         AtomicInteger call = new AtomicInteger();
         server.createContext("/bridge", exchange -> {
-            seen.add(new Seen(exchange.getRequestURI().getRawQuery(), exchange.getRequestHeaders().getFirst("Authorization")));
+            seen.add(new Seen(exchange.getRequestURI().getRawQuery(), exchange.getRequestHeaders().getFirst("Authorization"),
+                    exchange.getRequestHeaders().getFirst("Accept"), exchange.getRequestHeaders().getFirst("User-Agent")));
             int status = statuses.get(Math.min(call.getAndIncrement(), statuses.size() - 1));
             if (status == 429 && retryAfter != null) {
                 exchange.getResponseHeaders().add("Retry-After", retryAfter);
@@ -62,6 +64,19 @@ class ApexClientTest {
             assertEquals("player=Red+X&platform=PS4", seen.get(0).query());
             assertEquals("secret-key", seen.get(0).auth());
             assertFalse(seen.get(0).query().contains("secret-key"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void sendsANamedUserAgentAndNoAcceptHeader() throws Exception {
+        List<Seen> seen = new CopyOnWriteArrayList<>();
+        HttpServer server = server(List.of(200), seen, null);
+        try {
+            client(server, new ArrayList<>(), new ArrayList<>()).fetchPlayer("x", "PS4");
+            assertNull(seen.get(0).accept(), "the API answered HTTP 406 to Accept: application/json (Dec 3)");
+            assertEquals("ranked-tracker/0.1", seen.get(0).userAgent());
         } finally {
             server.stop(0);
         }

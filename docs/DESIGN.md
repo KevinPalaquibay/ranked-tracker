@@ -45,11 +45,11 @@ All in `application.yml` under `rt.engine`, as placeholders to tune from real se
 - Without realtime data, match time is estimated from the time since the last game minus 90 s.
 - A guess counts as right when the game gains at least 75 RP, or when a photo label says top 2.
 - Squad games: results from different players within 3 minutes.
-- Jumps over 400 RP are adjustments (season reset, glitch), never games.
+- Jumps over 1000 RP are adjustments (season reset, glitch), never games. (400 dropped a real +418 promotion game.)
 
 ## Known limits
 
-- The API's realtime block exists in your saved response, but whether it updates live for PS4 players is unconfirmed until the first real session. Without it, the engine falls back to RP-only detection automatically.
+- On PS4 the API's realtime block is junk (always "inMatch" and offline, timestamp restamped per request), so match state is ignored unless the player shows online, and games are detected from RP alone. The match clock for guesses is therefore estimated from the time since the last game, which includes queue time.
 - "In a match" can include spectating after a wipe; that uncertainty is why the final-zone claim has a confidence learned from outcomes.
 - NOTIFY events are not stored; a browser reconnecting refetches current state but doesn't replay missed lines (they are in `/api/status`).
 - The planner's memory of open sessions isn't rebuilt after a poller restart, so a session that spans a restart may not get its summary line.
