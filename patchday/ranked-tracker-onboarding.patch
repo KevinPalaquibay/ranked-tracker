@@ -1,0 +1,831 @@
+diff --git a/.env.example b/.env.example
+index 20558be..5d7c58d 100644
+--- a/.env.example
++++ b/.env.example
+@@ -21,6 +21,14 @@ MYSQL_DEPLOYER_PASSWORD=
+ MYSQL_GRAFANA_PASSWORD=
+ GRAFANA_ADMIN_PASSWORD=
+ 
++# ---- Ranked-Tracker (Java app, apps/ranked-tracker) -------------------------
++# `make env` fills POSTGRES_PASSWORD. Only list friends who agreed to be tracked.
++POSTGRES_PASSWORD=
++RT_PLAYERS=StabbedZombie:PS4
++RT_CHAT_PROVIDER=none                  # anthropic = commentary from Claude (needs ANTHROPIC_API_KEY)
++DISCORD_BOT_TOKEN=                     # optional
++DISCORD_CHANNEL_ID=                    # optional
++
+ # ---- Deployer API tokens -----------------------------------------------------
+ # `make env` generates these (python tools/gen_tokens.py).
+ PATCHDAY_ADMIN_TOKEN=
+diff --git a/apps/ranked-tracker/dashboards/ranked-tracker.json b/apps/ranked-tracker/dashboards/ranked-tracker.json
+new file mode 100644
+index 0000000..eab8b74
+--- /dev/null
++++ b/apps/ranked-tracker/dashboards/ranked-tracker.json
+@@ -0,0 +1,486 @@
++{
++  "uid": "ranked-tracker",
++  "title": "Ranked-Tracker",
++  "tags": [
++    "ranked-tracker",
++    "patchday"
++  ],
++  "schemaVersion": 39,
++  "version": 1,
++  "refresh": "15s",
++  "time": {
++    "from": "now-6h",
++    "to": "now"
++  },
++  "timezone": "browser",
++  "templating": {
++    "list": [
++      {
++        "name": "namespace",
++        "label": "Namespace",
++        "type": "custom",
++        "query": ".*,patchday-prod,patchday-staging",
++        "current": {
++          "text": ".*",
++          "value": ".*"
++        },
++        "options": [
++          {
++            "text": ".*",
++            "value": ".*",
++            "selected": true
++          },
++          {
++            "text": "patchday-prod",
++            "value": "patchday-prod",
++            "selected": false
++          },
++          {
++            "text": "patchday-staging",
++            "value": "patchday-staging",
++            "selected": false
++          }
++        ]
++      }
++    ]
++  },
++  "panels": [
++    {
++      "id": 1,
++      "type": "timeseries",
++      "title": "RP per player (live)",
++      "gridPos": {
++        "x": 0,
++        "y": 0,
++        "w": 16,
++        "h": 9
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "max by (player) (rt_player_rp{namespace=~\"$namespace\"})",
++          "legendFormat": "{{player}}"
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {
++          "unit": "short",
++          "custom": {
++            "lineWidth": 2,
++            "showPoints": "never"
++          }
++        },
++        "overrides": []
++      },
++      "options": {
++        "legend": {
++          "displayMode": "list",
++          "placement": "bottom"
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      }
++    },
++    {
++      "id": 2,
++      "type": "stat",
++      "title": "This session",
++      "gridPos": {
++        "x": 16,
++        "y": 0,
++        "w": 8,
++        "h": 5
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "max by (player) (rt_session_rp_change{namespace=~\"$namespace\"})",
++          "legendFormat": "{{player}}",
++          "instant": true
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {
++          "unit": "short",
++          "color": {
++            "mode": "thresholds"
++          },
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "red",
++                "value": null
++              },
++              {
++                "color": "text",
++                "value": 0
++              },
++              {
++                "color": "green",
++                "value": 1
++              }
++            ]
++          }
++        },
++        "overrides": []
++      },
++      "options": {
++        "colorMode": "value",
++        "graphMode": "none",
++        "textMode": "value_and_name",
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        }
++      }
++    },
++    {
++      "id": 3,
++      "type": "stat",
++      "title": "In a match now",
++      "gridPos": {
++        "x": 16,
++        "y": 5,
++        "w": 8,
++        "h": 4
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "max by (player) (rt_player_in_match{namespace=~\"$namespace\"})",
++          "legendFormat": "{{player}}",
++          "instant": true
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {
++          "unit": "short",
++          "color": {
++            "mode": "thresholds"
++          },
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              },
++              {
++                "color": "orange",
++                "value": 1
++              }
++            ]
++          }
++        },
++        "overrides": []
++      },
++      "options": {
++        "colorMode": "value",
++        "graphMode": "none",
++        "textMode": "value_and_name",
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        }
++      }
++    },
++    {
++      "id": 4,
++      "type": "timeseries",
++      "title": "Average RP per game (30 min window)",
++      "gridPos": {
++        "x": 0,
++        "y": 9,
++        "w": 12,
++        "h": 8
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (player) (increase(rt_game_rp_change_sum{namespace=~\"$namespace\"}[30m])) / sum by (player) (increase(rt_game_rp_change_count{namespace=~\"$namespace\"}[30m]))",
++          "legendFormat": "{{player}}"
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {
++          "unit": "short",
++          "custom": {
++            "lineWidth": 2,
++            "showPoints": "never"
++          }
++        },
++        "overrides": []
++      },
++      "options": {
++        "legend": {
++          "displayMode": "list",
++          "placement": "bottom"
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      }
++    },
++    {
++      "id": 5,
++      "type": "stat",
++      "title": "Latest final-zone guess",
++      "gridPos": {
++        "x": 12,
++        "y": 9,
++        "w": 6,
++        "h": 4
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "max by (player) (rt_forecast_probability{namespace=~\"$namespace\", kind=\"final_zone_claim\"})",
++          "legendFormat": "{{player}}",
++          "instant": true
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {
++          "unit": "percentunit",
++          "color": {
++            "mode": "thresholds"
++          },
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              },
++              {
++                "color": "orange",
++                "value": 0.6
++              }
++            ]
++          }
++        },
++        "overrides": []
++      },
++      "options": {
++        "colorMode": "value",
++        "graphMode": "none",
++        "textMode": "value_and_name",
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        }
++      }
++    },
++    {
++      "id": 6,
++      "type": "stat",
++      "title": "Reach-final-zone forecast",
++      "gridPos": {
++        "x": 18,
++        "y": 9,
++        "w": 6,
++        "h": 4
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "max by (player) (rt_forecast_probability{namespace=~\"$namespace\", kind=\"checkpoint\"})",
++          "legendFormat": "{{player}}",
++          "instant": true
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {
++          "unit": "percentunit",
++          "color": {
++            "mode": "thresholds"
++          },
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              }
++            ]
++          }
++        },
++        "overrides": []
++      },
++      "options": {
++        "colorMode": "value",
++        "graphMode": "none",
++        "textMode": "value_and_name",
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        }
++      }
++    },
++    {
++      "id": 7,
++      "type": "stat",
++      "title": "Games (6 h)",
++      "gridPos": {
++        "x": 12,
++        "y": 13,
++        "w": 12,
++        "h": 4
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (result) (increase(rt_games_total{namespace=~\"$namespace\"}[6h]))",
++          "legendFormat": "{{result}}",
++          "instant": true
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {
++          "unit": "short",
++          "color": {
++            "mode": "thresholds"
++          },
++          "thresholds": {
++            "mode": "absolute",
++            "steps": [
++              {
++                "color": "text",
++                "value": null
++              }
++            ]
++          },
++          "decimals": 0
++        },
++        "overrides": []
++      },
++      "options": {
++        "colorMode": "value",
++        "graphMode": "none",
++        "textMode": "value_and_name",
++        "reduceOptions": {
++          "calcs": [
++            "lastNotNull"
++          ]
++        }
++      }
++    },
++    {
++      "id": 8,
++      "type": "timeseries",
++      "title": "Apex API responses",
++      "gridPos": {
++        "x": 0,
++        "y": 17,
++        "w": 8,
++        "h": 7
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (status) (rate(apex_api_responses_total{namespace=~\"$namespace\"}[5m]))",
++          "legendFormat": "HTTP {{status}}"
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {
++          "unit": "reqps",
++          "custom": {
++            "lineWidth": 2,
++            "showPoints": "never"
++          }
++        },
++        "overrides": []
++      },
++      "options": {
++        "legend": {
++          "displayMode": "list",
++          "placement": "bottom"
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      }
++    },
++    {
++      "id": 9,
++      "type": "timeseries",
++      "title": "Commentary source",
++      "gridPos": {
++        "x": 8,
++        "y": 17,
++        "w": 8,
++        "h": 7
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "sum by (source) (increase(rt_commentary_total{namespace=~\"$namespace\"}[1h]))",
++          "legendFormat": "{{source}}"
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {
++          "unit": "short",
++          "custom": {
++            "lineWidth": 2,
++            "showPoints": "never"
++          }
++        },
++        "overrides": []
++      },
++      "options": {
++        "legend": {
++          "displayMode": "list",
++          "placement": "bottom"
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      }
++    },
++    {
++      "id": 10,
++      "type": "timeseries",
++      "title": "HTTP p99 latency by version",
++      "gridPos": {
++        "x": 16,
++        "y": 17,
++        "w": 8,
++        "h": 7
++      },
++      "targets": [
++        {
++          "refId": "A",
++          "expr": "histogram_quantile(0.99, sum by (le, version) (rate(http_request_duration_seconds_bucket{namespace=~\"$namespace\"}[5m])))",
++          "legendFormat": "{{version}}"
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {
++          "unit": "s",
++          "custom": {
++            "lineWidth": 2,
++            "showPoints": "never"
++          }
++        },
++        "overrides": []
++      },
++      "options": {
++        "legend": {
++          "displayMode": "list",
++          "placement": "bottom"
++        },
++        "tooltip": {
++          "mode": "multi"
++        }
++      }
++    }
++  ]
++}
+\ No newline at end of file
+diff --git a/apps/ranked-tracker/helm/env-prod.yaml b/apps/ranked-tracker/helm/env-prod.yaml
+new file mode 100644
+index 0000000..e689c69
+--- /dev/null
++++ b/apps/ranked-tracker/helm/env-prod.yaml
+@@ -0,0 +1,5 @@
++environment: prod
++replicas: 4                        # 4 pods: drop-in (10%) -> 1 canary pod (~25%), mid-game (50%) -> 2 pods
++env:
++  DATABASE_URL: jdbc:postgresql://postgres.patchday-infra.svc:5432/ranked_tracker_prod
++  POSTGRES_USER: rt
+diff --git a/apps/ranked-tracker/helm/env-staging.yaml b/apps/ranked-tracker/helm/env-staging.yaml
+new file mode 100644
+index 0000000..555d0d7
+--- /dev/null
++++ b/apps/ranked-tracker/helm/env-staging.yaml
+@@ -0,0 +1,5 @@
++environment: staging
++replicas: 2
++env:
++  DATABASE_URL: jdbc:postgresql://postgres.patchday-infra.svc:5432/ranked_tracker_staging
++  POSTGRES_USER: rt
+diff --git a/apps/ranked-tracker/helm/rt-api.yaml b/apps/ranked-tracker/helm/rt-api.yaml
+new file mode 100644
+index 0000000..b5c1e63
+--- /dev/null
++++ b/apps/ranked-tracker/helm/rt-api.yaml
+@@ -0,0 +1,9 @@
++name: rt-api
++kind: web
++image: {repository: patchday/rt-api}
++env:
++  RT_ROLE: api
++secretEnv: [POSTGRES_PASSWORD]
++resources:
++  requests: {cpu: 250m, memory: 384Mi}   # the JVM needs more than the Python services
++  limits: {memory: 640Mi}
+diff --git a/apps/ranked-tracker/helm/rt-poller-prod.yaml b/apps/ranked-tracker/helm/rt-poller-prod.yaml
+new file mode 100644
+index 0000000..a43ac69
+--- /dev/null
++++ b/apps/ranked-tracker/helm/rt-poller-prod.yaml
+@@ -0,0 +1,3 @@
++# Only prod polls the REAL Apex Legends Status API (staging uses the mock).
++env:
++  APEX_API_BASE_URL: https://api.mozambiquehe.re
+diff --git a/apps/ranked-tracker/helm/rt-poller.yaml b/apps/ranked-tracker/helm/rt-poller.yaml
+new file mode 100644
+index 0000000..e16edd4
+--- /dev/null
++++ b/apps/ranked-tracker/helm/rt-poller.yaml
+@@ -0,0 +1,16 @@
++name: rt-poller
++kind: worker
++metricsPort: 9100
++replicas: 1                        # the single writer: never more than one
++strategy: Recreate                 # stop the old pod BEFORE starting the new one
++image: {repository: patchday/rt-poller}
++env:
++  RT_ROLE: poller
++  PORT: "9100"                     # workers serve /metrics on 9100 (the chart's metrics port)
++  APEX_API_BASE_URL: http://mock-apex-api.patchday-infra.svc:8000
++  APEX_REQUESTS_PER_SECOND: "0.5"
++# RT_PLAYERS comes from the Secret so gamer tags never land in this repo.
++secretEnv: [POSTGRES_PASSWORD, APEX_API_KEY, ANTHROPIC_API_KEY, RT_CHAT_PROVIDER, DISCORD_BOT_TOKEN, DISCORD_CHANNEL_ID, RT_PLAYERS]
++resources:
++  requests: {cpu: 250m, memory: 384Mi}
++  limits: {memory: 640Mi}
+diff --git a/apps/ranked-tracker/k8s/postgres.yaml b/apps/ranked-tracker/k8s/postgres.yaml
+new file mode 100644
+index 0000000..09758d1
+--- /dev/null
++++ b/apps/ranked-tracker/k8s/postgres.yaml
+@@ -0,0 +1,55 @@
++# Postgres 17 for Ranked-Tracker (official image). App infrastructure: applied by
++# `make deploy-apps`, not rolled out with canaries. One database per environment.
++# Password: Secret patchday-secrets / POSTGRES_PASSWORD (created by `make secrets` from .env).
++apiVersion: v1
++kind: ConfigMap
++metadata: {name: postgres-init, namespace: patchday-infra}
++data:
++  01-databases.sql: |
++    CREATE DATABASE ranked_tracker_staging OWNER rt;
++    CREATE DATABASE ranked_tracker_prod OWNER rt;
++---
++apiVersion: apps/v1
++kind: StatefulSet
++metadata: {name: postgres, namespace: patchday-infra}
++spec:
++  serviceName: postgres
++  replicas: 1
++  selector: {matchLabels: {app: postgres}}
++  template:
++    metadata: {labels: {app: postgres}}
++    spec:
++      containers:
++        - name: postgres
++          image: postgres:17-alpine
++          env:
++            - {name: POSTGRES_USER, value: rt}
++            - {name: POSTGRES_DB, value: rt}
++            - name: POSTGRES_PASSWORD
++              valueFrom: {secretKeyRef: {name: patchday-secrets, key: POSTGRES_PASSWORD}}
++            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
++          ports: [{containerPort: 5432, name: postgres}]
++          resources:
++            requests: {cpu: 100m, memory: 256Mi}
++            limits: {memory: 512Mi}
++          readinessProbe:
++            exec: {command: ["pg_isready", "-U", "rt", "-d", "rt"]}
++            periodSeconds: 5
++          volumeMounts:
++            - {name: data, mountPath: /var/lib/postgresql/data}
++            - {name: init, mountPath: /docker-entrypoint-initdb.d}
++      volumes:
++        - name: init
++          configMap: {name: postgres-init}
++  volumeClaimTemplates:
++    - metadata: {name: data}
++      spec:
++        accessModes: ["ReadWriteOnce"]
++        resources: {requests: {storage: 2Gi}}
++---
++apiVersion: v1
++kind: Service
++metadata: {name: postgres, namespace: patchday-infra}
++spec:
++  selector: {app: postgres}
++  ports: [{port: 5432, targetPort: 5432}]
+diff --git a/apps/ranked-tracker/services/rt-api/service.yaml b/apps/ranked-tracker/services/rt-api/service.yaml
+new file mode 100644
+index 0000000..e712a55
+--- /dev/null
++++ b/apps/ranked-tracker/services/rt-api/service.yaml
+@@ -0,0 +1,9 @@
++# Ranked-Tracker's read side: REST API, live page (SSE), squad MCP server. Stateless, so it
++# canaries like any web service. Source: github.com/KevinPalaquibay/ranked-tracker (Java).
++# Register with:  bin/pdctl service register apps/ranked-tracker/services/rt-api/service.yaml
++name: rt-api
++app: ranked-tracker
++kind: web                      # canary rollout + error_rate, p99_latency_ratio, pod_restarts
++build: external                # image built in the app's repo: make image (there), then deploy by tag
++helm_values: apps/ranked-tracker/helm/rt-api.yaml
++# No node_port: kind's host ports are all taken. Reach it with kubectl port-forward (see patchday/README.md).
+diff --git a/apps/ranked-tracker/services/rt-poller/service.yaml b/apps/ranked-tracker/services/rt-poller/service.yaml
+new file mode 100644
+index 0000000..0bd890a
+--- /dev/null
++++ b/apps/ranked-tracker/services/rt-poller/service.yaml
+@@ -0,0 +1,20 @@
++# Ranked-Tracker's single writer: polls the Apex API, detects sessions and games, writes
++# commentary. One replica, Recreate strategy: two pollers would double the API spend.
++name: rt-poller
++app: ranked-tracker
++kind: worker                   # rolling update + pod_restarts, plus the checks below
++build: external
++helm_values: apps/ranked-tracker/helm/rt-poller.yaml
++helm_values_prod_real_api: apps/ranked-tracker/helm/rt-poller-prod.yaml   # added in prod when APEX_API_KEY is set
++
++extra_checks:
++  - metric: outbound_429_rate          # share of Apex API calls that were rate-limited
++    promql: '(sum(rate(apex_api_responses_total{namespace="{{namespace}}",service="rt-poller",status="429",version="{{version}}"}[5m])) or vector(0)) / sum(rate(apex_api_responses_total{namespace="{{namespace}}",service="rt-poller",version="{{version}}"}[5m]))'
++    comparator: lt
++    threshold: 0.02
++    failure_limit: 1
++  - metric: parse_errors               # API payloads the new version couldn't parse
++    promql: '(sum(increase(apex_parse_errors_total{namespace="{{namespace}}",service="rt-poller",version="{{version}}"}[5m])) or vector(0))'
++    comparator: lt
++    threshold: 1
++    failure_limit: 1
+diff --git a/scripts/build.sh b/scripts/build.sh
+index 51b0ce3..9bc5972 100755
+--- a/scripts/build.sh
++++ b/scripts/build.sh
+@@ -7,12 +7,26 @@ cd "$(dirname "$0")/.."
+ PY=.venv/bin/python; [ -x "$PY" ] || PY=python3
+ VERSION="${1:?version}"; BAD="${2:-}"; shift $(( $# >= 2 ? 2 : $# ))
+ SERVICES=("$@")
++EXPLICIT=${#SERVICES[@]}
+ if [ ${#SERVICES[@]} -eq 0 ]; then
+   SERVICES=($("$PY" tools/apps.py list | cut -f1) deployer)
+ fi
+ 
+ for svc in "${SERVICES[@]}"; do
+-  if [ "$svc" = "deployer" ]; then
++  if [ "$svc" != "deployer" ] && [ "$("$PY" tools/apps.py get "$svc" build)" = "external" ]; then
++    # Built in the app's own repository (e.g. a Java app with its own Dockerfile and CI).
++    # PatchDay deploys the image by tag; it only checks the image exists locally.
++    if [ "$EXPLICIT" -eq 0 ]; then
++      echo "  skipping $svc (external image: build it in its own repo, then name it here)"
++      continue
++    fi
++    if ! docker image inspect "patchday/$svc:$VERSION" >/dev/null 2>&1; then
++      echo "  patchday/$svc:$VERSION not found: build it in the app's repo first (e.g. make image)" >&2
++      exit 1
++    fi
++    echo "  using external image patchday/$svc:$VERSION"
++    continue
++  elif [ "$svc" = "deployer" ]; then
+     docker build -q -f platform/deployer/Dockerfile --build-arg APP_VERSION="$VERSION" -t "patchday/deployer:$VERSION" . >/dev/null
+   else
+     dir="$("$PY" tools/apps.py get "$svc" build_dir)"
+diff --git a/scripts/deploy-apps.sh b/scripts/deploy-apps.sh
+index 3baa9d0..dd0ecdb 100755
+--- a/scripts/deploy-apps.sh
++++ b/scripts/deploy-apps.sh
+@@ -11,6 +11,7 @@ for manifest in apps/*/k8s/*.yaml; do
+   [ -f "$manifest" ] && kubectl apply -f "$manifest" >/dev/null && echo "  applied $manifest"
+ done
+ kubectl -n patchday-infra rollout status deploy/mock-apex-api --timeout=120s >/dev/null 2>&1 || true
++kubectl -n patchday-infra rollout status statefulset/postgres --timeout=180s >/dev/null 2>&1 || true
+ 
+ for svc in $("$PY" tools/apps.py list | awk -F'\t' '$4 == "yes" {print $1}'); do
+   app="$("$PY" tools/apps.py get "$svc" app)"
+@@ -18,6 +19,14 @@ for svc in $("$PY" tools/apps.py list | awk -F'\t' '$4 == "yes" {print $1}'); do
+   values="$("$PY" tools/apps.py get "$svc" helm_values)"
+   node_port="$("$PY" tools/apps.py get "$svc" node_port)"
+   real_api="$("$PY" tools/apps.py get "$svc" helm_values_prod_real_api)"
++  svc_version="$VERSION"
++  if [ "$("$PY" tools/apps.py get "$svc" build)" = "external" ]; then
++    if [ -z "${EXTERNAL_VERSION:-}" ]; then
++      echo "  skipping $svc (external image: rerun with EXTERNAL_VERSION=<its image tag>)"
++      continue
++    fi
++    svc_version="$EXTERNAL_VERSION"
++  fi
+   for env in staging prod; do
+     if helm -n "patchday-$env" status "$svc" >/dev/null 2>&1; then
+       echo "  $svc/$env already installed (skipping; use the deployer to ship new versions)"
+@@ -31,7 +40,7 @@ for svc in $("$PY" tools/apps.py list | awk -F'\t' '$4 == "yes" {print $1}'); do
+       args+=(-f "$real_api"); echo "  $svc/prod will poll the REAL Apex API"
+     fi
+     helm install "$svc" deploy/helm/charts/patchday-service -n "patchday-$env" \
+-      "${args[@]}" --set image.tag="$VERSION" --set version="$VERSION" --wait --timeout 4m >/dev/null
+-    echo "  installed $svc/$env @ $VERSION  (app: $app)"
++      "${args[@]}" --set image.tag="$svc_version" --set version="$svc_version" --wait --timeout 4m >/dev/null
++    echo "  installed $svc/$env @ $svc_version  (app: $app)"
+   done
+ done
+diff --git a/scripts/env-init.sh b/scripts/env-init.sh
+index 9cc6223..3e29f2b 100755
+--- a/scripts/env-init.sh
++++ b/scripts/env-init.sh
+@@ -19,7 +19,12 @@ EOF
+   fi
+ }
+ 
+-for key in MYSQL_ROOT_PASSWORD MYSQL_APP_PASSWORD MYSQL_DEPLOYER_PASSWORD MYSQL_GRAFANA_PASSWORD GRAFANA_ADMIN_PASSWORD; do
++# Keys added after your .env was created get an empty line first, so they can be filled below.
++for key in POSTGRES_PASSWORD; do
++  grep -qE "^${key}=" .env || echo "${key}=" >> .env
++done
++
++for key in POSTGRES_PASSWORD MYSQL_ROOT_PASSWORD MYSQL_APP_PASSWORD MYSQL_DEPLOYER_PASSWORD MYSQL_GRAFANA_PASSWORD GRAFANA_ADMIN_PASSWORD; do
+   set_if_empty "$key" "$(rand)"
+ done
+ 
+diff --git a/scripts/load.sh b/scripts/load.sh
+index f5808c0..a4af805 100755
+--- a/scripts/load.sh
++++ b/scripts/load.sh
+@@ -5,10 +5,15 @@ cd "$(dirname "$0")/.."
+ PY=.venv/bin/python; [ -x "$PY" ] || PY=python3
+ VERSION="${1:?version}"; shift
+ SERVICES=("$@")
++EXPLICIT=${#SERVICES[@]}
+ if [ ${#SERVICES[@]} -eq 0 ]; then
+   SERVICES=($("$PY" tools/apps.py list | cut -f1) deployer)
+ fi
+ for svc in "${SERVICES[@]}"; do
++  if [ "$EXPLICIT" -eq 0 ] && [ "$svc" != "deployer" ] && [ "$("$PY" tools/apps.py get "$svc" build)" = "external" ]; then
++    echo "  skipping $svc (external image)"
++    continue
++  fi
+   kind load docker-image "patchday/$svc:$VERSION" --name patchday >/dev/null
+   echo "  loaded patchday/$svc:$VERSION"
+ done
+diff --git a/scripts/secrets.sh b/scripts/secrets.sh
+index 784d28d..7663144 100755
+--- a/scripts/secrets.sh
++++ b/scripts/secrets.sh
+@@ -11,10 +11,17 @@ apply_secret() {  # namespace name key=value...
+   echo "  secret $ns/$name"
+ }
+ 
+-apply_secret patchday-infra patchday-secrets "MYSQL_ROOT_PASSWORD=$MYSQL_ROOT_PASSWORD"
++apply_secret patchday-infra patchday-secrets "MYSQL_ROOT_PASSWORD=$MYSQL_ROOT_PASSWORD" \
++  "POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}"
+ 
++# App secrets. Values that aren't set stay empty; apps treat empty as "feature off".
++# RT_PLAYERS lives here (not in Helm values) so gamer tags never land in this public repo.
+ for ns in patchday-staging patchday-prod; do
+-  apply_secret "$ns" patchday-secrets "MYSQL_PASSWORD=$MYSQL_APP_PASSWORD" "APEX_API_KEY=${APEX_API_KEY:-dev-key}"
++  apply_secret "$ns" patchday-secrets "MYSQL_PASSWORD=$MYSQL_APP_PASSWORD" "APEX_API_KEY=${APEX_API_KEY:-dev-key}" \
++    "POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}" \
++    "ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}" "RT_CHAT_PROVIDER=${RT_CHAT_PROVIDER:-none}" \
++    "DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:-}" "DISCORD_CHANNEL_ID=${DISCORD_CHANNEL_ID:-}" \
++    "RT_PLAYERS=${RT_PLAYERS:-StabbedZombie:PS4}"
+ done
+ 
+ apply_secret patchday-platform patchday-secrets \
+diff --git a/scripts/ship.sh b/scripts/ship.sh
+index 4d8165f..007b411 100755
+--- a/scripts/ship.sh
++++ b/scripts/ship.sh
+@@ -22,8 +22,11 @@ fi
+ APP_DIR="$($PY tools/apps.py get "$SERVICE" app_dir)"
+ APP_DB="$(basename "$APP_DIR" | tr '-' '_')"
+ if [ "$CHECK_OK" = 1 ]; then
+-  # Expand-phase migrations go out BEFORE the code that needs them
+-  MYSQL_HOST=127.0.0.1 MYSQL_PORT=30306 $PY tools/migrate.py --database "${APP_DB}_${ENV}" --dir "$APP_DIR/db/migrations"
++  # Expand-phase migrations go out BEFORE the code that needs them.
++  # Apps without db/migrations manage their own schema (e.g. Flyway on startup) and skip this.
++  if [ -d "$APP_DIR/db/migrations" ]; then
++    MYSQL_HOST=127.0.0.1 MYSQL_PORT=30306 $PY tools/migrate.py --database "${APP_DB}_${ENV}" --dir "$APP_DIR/db/migrations"
++  fi
+ else
+   echo "⚠ migration-checker found unsafe migrations: NOT applying them. The deployer will block this release."
+ fi

@@ -1,0 +1,9 @@
+.env
+.git
+.gradle
+build
+data
+patchday
+observability
+docs
+*.md

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ranked-Tracker · live</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #262a33; --text: #e8e9ec; --muted: #8b909c;
+    --gain: #4cc38a; --loss: #e5534b; --accent: #d4a73a; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: baseline; justify-content: space-between; padding: 20px 24px 8px; }
+  h1 { font-size: 18px; margin: 0; letter-spacing: .02em; }
+  .conn { font-size: 13px; color: var(--muted); }
+  .conn .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--loss); margin-right: 6px; }
+  .conn.live .dot { background: var(--gain); }
+  main { padding: 8px 24px 32px; display: grid; gap: 16px; grid-template-columns: 1fr; max-width: 1200px; }
+  .players { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  .name { font-weight: 600; display: flex; justify-content: space-between; }
+  .rank { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .rp { font-size: 36px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 6px 0 2px; }
+  .delta { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .gain { color: var(--gain); } .loss { color: var(--loss); } .muted { color: var(--muted); }
+  .state { margin-top: 10px; font-size: 14px; }
+  .state.inmatch { color: var(--accent); font-weight: 600; }
+  .guess { margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 4px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: var(--accent); }
+  .row { display: grid; gap: 16px; grid-template-columns: 2fr 1fr; }
+  @media (max-width: 800px) { .row { grid-template-columns: 1fr; } }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
+  .feed { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; }
+  .feed li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .feed .meta { font-size: 12px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  .stat { font-size: 26px; font-weight: 700; }
+  .empty { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ranked-Tracker</h1>
+  <span id="conn" class="conn"><span class="dot"></span><span id="conn-text">connecting…</span></span>
+</header>
+<main>
+  <section class="players" id="players"><p class="empty">Waiting for the first reading…</p></section>
+  <section class="row">
+    <div class="card">
+      <h2>Commentary</h2>
+      <ul class="feed" id="feed"></ul>
+    </div>
+    <div class="card">
+      <h2>Final-zone guesses</h2>
+      <div id="accuracy" class="empty">No scored guesses yet.</div>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Session recap</h2>
+    <div id="recap" class="empty">No sessions yet.</div>
+  </section>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+  const signed = n => n == null ? "" : (n > 0 ? "+" + n : String(n));
+  const cls = n => n > 0 ? "gain" : n < 0 ? "loss" : "muted";
+  const clock = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  const time = iso => iso ? new Date(iso).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "";
+  let matchStarts = {};
+
+  function renderPlayers(status) {
+    if (!status.players.length) return;
+    matchStarts = {};
+    $("players").innerHTML = status.players.map(p => {
+      const r = p.reading, s = p.session, g = p.currentGame, guess = p.latestGuess;
+      if (g && g.startedAt) matchStarts[p.player] = g.startedAt;
+      const state = r.inMatch
+        ? `<div class="state inmatch">In a match · <span data-clock="${esc(p.player)}">${clock(p.matchSeconds || 0)}</span></div>`
+        : `<div class="state muted">${r.inMatch === null ? "Match state not reported" : r.online ? "In the lobby" : "Offline"}</div>`;
+      const sess = s
+        ? `<div class="delta ${cls(s.delta)}">${signed(s.delta)} RP this session · ${s.rankedGames} games</div>`
+        : `<div class="muted">No open session</div>`;
+      const guessHtml = guess
+        ? `<div class="guess">${guess.kind === "FINAL_ZONE_CLAIM" ? "Final-zone claim" : "Reach final zone"}: ${Math.round(guess.probability * 100)}%
+             <div class="bar"><span style="width:${Math.round(guess.probability * 100)}%"></span></div></div>`
+        : "";
+      return `<article class="card">
+        <div class="name">${esc(p.player)} <span class="rank">${esc(r.rank)}</span></div>
+        <div class="rp">${r.rp ?? "–"}</div>${sess}${state}${guessHtml}</article>`;
+    }).join("");
+  }
+
+  function renderFeed(lines) {
+    $("feed").innerHTML = lines.map(c =>
+      `<li><div>${esc(c.text)}</div><div class="meta">${time(c.createdAt)} · ${esc(c.kind.toLowerCase().replace("_", " "))}${c.source === "template" ? " · template" : ""}</div></li>`).join("");
+  }
+
+  function renderAccuracy(a) {
+    const s = a.finalZoneClaims.n ? a.finalZoneClaims : a.allGuesses;
+    if (!s.n) return;
+    $("accuracy").className = "";
+    $("accuracy").innerHTML = `<div class="stat">${Math.round(s.accuracy * 100)}%</div>
+      <div class="muted">${s.correct} of ${s.n} ${a.finalZoneClaims.n ? "final-zone claims" : "guesses"} right</div>
+      <div class="muted">Brier ${s.brier.toFixed(3)} vs ${s.baselineBrier.toFixed(3)} baseline ${s.brier < s.baselineBrier ? "(beating it)" : ""}</div>`;
+  }
+
+  async function renderRecap() {
+    const rows = await (await fetch("/api/recap")).json();
+    if (!rows.length) return;
+    $("recap").className = "";
+    $("recap").innerHTML = `<table><tr><th>Player</th><th>Started</th><th>Length</th><th>RP change</th><th>Games</th><th>Peak</th><th>Low</th></tr>
+      ${rows.map(s => `<tr><td>${esc(s.player)}</td><td>${time(s.startedAt)}</td><td>${s.hours.toFixed(1)} h</td>
+        <td class="${cls(s.delta)}">${signed(s.delta)}</td><td>${s.rankedGames}</td><td>${s.peakRp}</td><td>${s.lowRp}</td></tr>`).join("")}</table>`;
+  }
+
+  let pending = null;
+  async function refresh() {
+    const status = await (await fetch("/api/status")).json();
+    renderPlayers(status);
+    renderFeed(status.commentary);
+    renderAccuracy(status.accuracy);
+    renderRecap();
+  }
+  function refreshSoon() { clearTimeout(pending); pending = setTimeout(() => refresh().catch(() => {}), 400); }
+
+  function connect() {
+    const es = new EventSource("/api/live/stream");
+    es.onopen = () => { $("conn").classList.add("live"); $("conn-text").textContent = "live"; refreshSoon(); };
+    es.onerror = () => { $("conn").classList.remove("live"); $("conn-text").textContent = "reconnecting…"; };
+    es.onmessage = () => refreshSoon();
+  }
+
+  setInterval(() => {
+    document.querySelectorAll("[data-clock]").forEach(el => {
+      const start = matchStarts[el.dataset.clock];
+      if (start) el.textContent = clock((Date.now() - new Date(start)) / 1000);
+    });
+  }, 1000);
+
+  refresh().catch(() => {});
+  connect();
+</script>
+</body>
+</html>

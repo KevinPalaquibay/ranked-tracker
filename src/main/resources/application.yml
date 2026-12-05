@@ -1,0 +1,113 @@
+# Defaults for local development. Every value with ${...} can be overridden by an environment
+# variable (your .env locally, Helm values + Secrets in PatchDay).
+
+server:
+  port: ${PORT:8000}
+  shutdown: graceful
+
+spring:
+  application:
+    name: ranked-tracker
+  lifecycle:
+    timeout-per-shutdown-phase: 15s
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5433/ranked_tracker}
+    username: ${POSTGRES_USER:rt}
+    password: ${POSTGRES_PASSWORD:rt-local-only}
+    hikari:
+      maximum-pool-size: 8
+  flyway:
+    enabled: true
+  ai:
+    model:
+      # "none" until you opt in: set RT_CHAT_PROVIDER=anthropic and ANTHROPIC_API_KEY in .env.
+      chat: ${RT_CHAT_PROVIDER:none}
+    anthropic:
+      api-key: ${ANTHROPIC_API_KEY:not-set}
+      # Both spellings are set because the property moved between Spring AI 2.0 (options.*) and
+      # 2.1 (chat.*). Unknown properties are ignored, so this is harmless.
+      chat:
+        model: ${ANTHROPIC_MODEL:claude-haiku-5-5}
+        max-tokens: 300
+        options:
+          model: ${ANTHROPIC_MODEL:claude-haiku-5-5}
+          max-tokens: 300
+    mcp:
+      server:
+        name: ranked-tracker
+        version: 0.1.0
+        type: SYNC
+        protocol: STREAMABLE
+        instructions: "Read-only tools for an Apex Legends squad's ranked sessions: live status, comparisons, recaps, games and guess accuracy."
+
+management:
+  endpoints:
+    web:
+      # Serve actuator endpoints at the root so PatchDay finds /metrics, /healthz and /readyz.
+      base-path: /
+      exposure:
+        include: health,prometheus
+      path-mapping:
+        prometheus: metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          additional-path: server:/healthz
+        readiness:
+          include: readinessState,db
+          additional-path: server:/readyz
+  metrics:
+    tags:
+      service: ${SERVICE_NAME:ranked-tracker}
+      version: ${APP_VERSION:dev}
+    enable:
+      "[http.server.requests]": false
+
+logging:
+  level:
+    net.dv8tion: WARN
+
+rt:
+  # all = everything in one process (local). In PatchDay: rt-poller runs "poller", rt-api runs "api".
+  role: ${RT_ROLE:all}
+  # run = normal; import = load probe files from rt.import-dir, rebuild, exit.
+  mode: ${RT_MODE:run}
+  # Only players who agreed to be tracked. Format GamerTag:PLATFORM, comma separated.
+  players: ${RT_PLAYERS:StabbedZombie:PS4}
+  import-dir: ${RT_IMPORT_DIR:}
+  bad-release: ${BAD_RELEASE:}
+  admin-token: ${RT_ADMIN_TOKEN:}
+  apex:
+    base-url: ${APEX_API_BASE_URL:https://api.apexlegendsstatus.com}
+    api-key: ${APEX_API_KEY:}
+    # New keys: 1 request per 2 seconds. With Discord linked you may raise this (limit is 5/s).
+    requests-per-second: ${APEX_REQUESTS_PER_SECOND:0.5}
+    max-retries: 2
+    backoff: 2s
+  poll:
+    enabled: ${RT_POLL_ENABLED:true}
+    interval: ${RT_POLL_INTERVAL:30s}
+    initial-delay: 5s
+  engine:
+    idle-close: 30m
+    max-session: 6h
+    unranked-grace: 4m
+    final-zone-at: 17m
+    checkpoints: 5m,10m,14m
+    lobby-gap: 90s
+    big-swing-rp: 75
+    final-zone-rp: 75
+    max-plausible-delta: 1000
+    squad-window: 3m
+    replay-window: 12h
+  commentary:
+    enabled: ${RT_COMMENTARY_ENABLED:true}
+    max-chars: 280
+    style-version: v1
+    voice-dir: ${RT_VOICE_DIR:}
+  discord:
+    token: ${DISCORD_BOT_TOKEN:}
+    channel-id: ${DISCORD_CHANNEL_ID:}

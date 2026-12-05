@@ -1,0 +1,11 @@
+# Your own lines, one per line. Lines starting with # are ignored.
+# These are PLACEHOLDERS: replace them with 30-50 things you actually say about a session
+# (wins, losses, tilt, comebacks, late-night grinding). They teach the model your voice, and the
+# same file becomes the training set if you fine-tune an open model later.
+#
+# Keep your real file out of git if you prefer: put it in a folder like ~/rt-voice and set
+# RT_VOICE_DIR=$HOME/rt-voice in .env (Java does not expand ~, the shell expands $HOME).
+we're so back
+that ring did us dirty
+third-partied again, classic
+one more game then bed (it's never one more game)

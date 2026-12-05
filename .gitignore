@@ -1,0 +1,22 @@
+# secrets: never commit
+.env
+*.pem
+
+# your data: friends' stats and probe files stay local
+data/
+probe*.jsonl
+
+# build
+build/
+.gradle/
+bin/
+out/
+
+# editors / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# python
+__pycache__/
