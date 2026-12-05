@@ -171,6 +171,30 @@ class TrackerEngineTest {
     }
 
     @Test
+    void theFirstTwoRpOnlyGamesOfASessionGetDifferentKeys() {
+        List<Snapshot> readings = new ArrayList<>();
+        for (int s = 0; s <= 30 * 60; s += 30) {
+            readings.add(Snapshot.rpOnly(P, T0.plusSeconds(s), 8696));
+        }
+        readings.add(Snapshot.rpOnly(P, at(30, 30), 8703));
+        readings.add(Snapshot.rpOnly(P, at(31, 0), 8703));
+        for (int s = 31 * 60 + 30; s <= 45 * 60; s += 30) {
+            readings.add(Snapshot.rpOnly(P, T0.plusSeconds(s), 8703));
+        }
+        readings.add(Snapshot.rpOnly(P, at(45, 30), 8724));
+        readings.add(Snapshot.rpOnly(P, at(46, 0), 8724));
+
+        List<TrackerEvent> events = feed(engine(), readings);
+        List<GameResolved> games = ofType(events, GameResolved.class);
+        assertEquals(2, games.size());
+        assertEquals(7, games.get(0).delta());
+        assertEquals(21, games.get(1).delta());
+        assertFalse(games.get(0).gameKey().equals(games.get(1).gameKey()),
+                "the session's first game must not share a key with the second, or the second overwrites it");
+        assertEquals(at(30, 0), ofType(events, SessionChanged.class).get(0).startedAt());
+    }
+
+    @Test
     void sessionClosesAfterIdleAndANewOneOpensLater() {
         Instant start = at(1, 0);
         Instant later = at(90, 0);
