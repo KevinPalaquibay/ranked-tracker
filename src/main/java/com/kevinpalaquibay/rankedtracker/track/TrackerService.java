@@ -113,7 +113,10 @@ public class TrackerService implements SmartLifecycle {
     private void pollOnceSafely() {
         try {
             pollOnce();
-        } catch (Exception e) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Throwable e) {
+            // Anything escaping here would cancel the fixed-rate schedule without a word.
             log.error("poll cycle failed", e);
         }
     }

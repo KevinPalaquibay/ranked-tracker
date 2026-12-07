@@ -70,6 +70,39 @@ class ApexClientTest {
     }
 
     @Test
+    void aResponseThatStallsMidBodyFailsInsteadOfHangingThePoller() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/bridge", exchange -> {
+            exchange.sendResponseHeaders(200, 1000);
+            exchange.getResponseBody().write("{\"global\":".getBytes(StandardCharsets.UTF_8));
+            exchange.getResponseBody().flush();
+            try {
+                Thread.sleep(30_000);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+        });
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+        server.start();
+        try {
+            URI base = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
+            TokenBucket unlimited = new TokenBucket(1000, 1000, System::nanoTime, d -> { });
+            List<Integer> statuses = new ArrayList<>();
+            ApexClient c = new ApexClient(HttpClient.newHttpClient(), base, "k", unlimited, 1,
+                    Duration.ofSeconds(1), statuses::add, d -> { }, Duration.ofMillis(500));
+            long started = System.nanoTime();
+            ApexClient.ApexException e = assertThrows(ApexClient.ApexException.class, () -> c.fetchPlayer("x", "PS4"));
+            long tookMs = (System.nanoTime() - started) / 1_000_000;
+            assertEquals(0, e.status());
+            assertEquals(List.of(0, 0), statuses);
+            assertTrue(tookMs < 5_000, "two attempts with a 500 ms deadline must give up quickly, took " + tookMs + " ms");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void sendsANamedUserAgentAndNoAcceptHeader() throws Exception {
         List<Seen> seen = new CopyOnWriteArrayList<>();
         HttpServer server = server(List.of(200), seen, null);
