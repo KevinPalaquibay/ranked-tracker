@@ -8,6 +8,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.IntConsumer;
 
 /**
@@ -20,6 +24,10 @@ import java.util.function.IntConsumer;
  *   <li>Every request waits for the token bucket first.</li>
  *   <li>429s, 5xx and network errors are retried with exponential backoff, honouring
  *       {@code Retry-After}. Other 4xx (unknown player) are not retried.</li>
+ *   <li>Each attempt has a hard deadline covering the whole exchange, body included. The JDK's
+ *       request timeout stops at the response headers, so a connection that stalls mid-body would
+ *       otherwise block the single poller thread forever (Dec 6: polling went silent for an hour
+ *       after a Wi-Fi drop).</li>
  *   <li>Each HTTP status is reported to a listener, which feeds the {@code apex_api_responses_total}
  *       metric that PatchDay's 429-rate check reads.</li>
  * </ul>
@@ -42,6 +50,7 @@ public final class ApexClient {
     }
 
     private static final Duration MAX_RETRY_AFTER = Duration.ofSeconds(30);
+    static final Duration DEFAULT_ATTEMPT_DEADLINE = Duration.ofSeconds(20);
 
     private final HttpClient http;
     private final URI baseUrl;
@@ -51,9 +60,15 @@ public final class ApexClient {
     private final Duration backoff;
     private final IntConsumer statusListener;
     private final TokenBucket.Sleeper sleeper;
+    private final Duration attemptDeadline;
 
     public ApexClient(HttpClient http, URI baseUrl, String apiKey, TokenBucket limiter, int maxRetries,
                       Duration backoff, IntConsumer statusListener, TokenBucket.Sleeper sleeper) {
+        this(http, baseUrl, apiKey, limiter, maxRetries, backoff, statusListener, sleeper, DEFAULT_ATTEMPT_DEADLINE);
+    }
+
+    ApexClient(HttpClient http, URI baseUrl, String apiKey, TokenBucket limiter, int maxRetries,
+               Duration backoff, IntConsumer statusListener, TokenBucket.Sleeper sleeper, Duration attemptDeadline) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalArgumentException("APEX_API_KEY is not set");
         }
@@ -65,6 +80,7 @@ public final class ApexClient {
         this.backoff = backoff;
         this.statusListener = statusListener;
         this.sleeper = sleeper;
+        this.attemptDeadline = attemptDeadline;
     }
 
     public Result fetchPlayer(String name, String platform) throws ApexException, InterruptedException {
@@ -85,7 +101,7 @@ public final class ApexClient {
             Duration wait;
             IOException ioError = null;
             try {
-                HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+                HttpResponse<String> response = sendWithDeadline(request);
                 status = response.statusCode();
                 statusListener.accept(status);
                 if (status / 100 == 2) {
@@ -108,6 +124,24 @@ public final class ApexClient {
                         status, ioError);
             }
             sleeper.sleep(wait);
+        }
+    }
+
+    private HttpResponse<String> sendWithDeadline(HttpRequest request) throws IOException, InterruptedException {
+        CompletableFuture<HttpResponse<String>> pending = http.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        try {
+            return pending.get(attemptDeadline.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            pending.cancel(true);
+            throw new IOException("no complete response within " + attemptDeadline.toSeconds() + "s", e);
+        } catch (InterruptedException e) {
+            pending.cancel(true);
+            throw e;
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof IOException io) {
+                throw io;
+            }
+            throw new IOException(e.getCause());
         }
     }
 

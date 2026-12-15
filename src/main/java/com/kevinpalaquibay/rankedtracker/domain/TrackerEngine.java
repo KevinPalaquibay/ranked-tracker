@@ -70,6 +70,7 @@ public final class TrackerEngine {
         if (prev == null) {
             p.last = s;
             p.baseline = s.rp();
+            p.lastAtBaseline = s.at();
             p.rank = s.rankName() == null ? null : s.rankLabel();
             if (s.isInMatch()) {
                 Instant start = matchStart(s, null);
@@ -82,6 +83,9 @@ public final class TrackerEngine {
 
         maybeCloseSession(p, s, out);
         rankChange(p, s, out);
+        if (s.rp() == p.baseline) {
+            p.lastAtBaseline = s.at();
+        }
 
         if (s.isInMatch()) {
             if (p.game != null && p.game.leftAt != null) {
@@ -265,7 +269,7 @@ public final class TrackerEngine {
             inMatch = Duration.between(startedAt, endedAt);
             evidence = Evidence.REALTIME;
         } else {
-            openSession(p, player, firstSeen, out);
+            openSession(p, player, rpOnlySessionStart(p, firstSeen), out);
             key = rpOnlyKey(player, anchor(p));
             startedAt = null;
             endedAt = firstSeen;
@@ -318,6 +322,19 @@ public final class TrackerEngine {
         p.rank = now;
     }
 
+    /**
+     * A session opened by an RP change starts at the last reading still showing the old RP, not at
+     * the first reading showing the new one. The first game is keyed by the session start and the
+     * next game by the first game's end; if both were the same instant, the two games would share a
+     * key and the second would overwrite the first.
+     */
+    private static Instant rpOnlySessionStart(PlayerState p, Instant firstSeen) {
+        if (p.lastAtBaseline != null && p.lastAtBaseline.isBefore(firstSeen)) {
+            return p.lastAtBaseline;
+        }
+        return firstSeen.minusSeconds(1);
+    }
+
     private static Instant anchor(PlayerState p) {
         if (p.lastGameEnd != null) {
             return p.lastGameEnd;
@@ -334,6 +351,7 @@ public final class TrackerEngine {
     private static final class PlayerState {
         Snapshot last;
         int baseline;
+        Instant lastAtBaseline;
         String rank;
         boolean realtimeTrusted;
         GameState game;
